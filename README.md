@@ -1,39 +1,406 @@
-# ST-T42 Closed-Loop Stepper Drive
+# ST-T42 V1.2 闭环步进电机驱动板
 
-ST-T42 is a back-mounted closed-loop controller for 42 mm two-phase stepper
-motors. The current design uses an STM32G431, TMC2209 and MT6701, with UART,
-Classic CAN and PWM control interfaces.
+**ST-T42 V1.2 Closed-Loop Stepper Motor Driver**
 
-## Repository layout
+ST-T42 是一款面向 42 mm 两相四线步进电机的背挂式闭环驱动板，集成步进驱动、14 位磁编码器、运动控制、内置 PID、UART、Classic CAN 和 PWM 控制接口。
+
+项目提供嘉立创 EDA 硬件工程、STM32G431 固件、外部控制器 SDK、Windows 免安装上位机以及可直接烧录的 HEX 固件。既可以通过上位机快速测试和调参，也可以由 STM32、ESP32、Linux 开发板或其他控制器接入使用。
+
+## 许可与使用说明
+
+本项目非常欢迎个人学习、研究、DIY 复刻和技术交流等用途。欢迎参考、制作和修改，但未经作者单独授权，请不要直接将本项目资料、图片、成品或修改版本用于商业销售。
+
+硬件目录附带 [CERN-OHL-S-2.0](./hardware/LICENSE) 许可文件，固件与 SDK 目录附带 [GPL-3.0-only](./firmware/LICENSE) 许可文件，具体说明以对应目录中的 `LICENSE` 为准。STM32 HAL、CMSIS 和其他第三方文件继续遵循各自原有许可。
+
+如需商业合作或授权，可以通过 [B站私信](https://space.bilibili.com/411238848) 联系作者。
+
+---
+
+## 相关项目
+
+ST-T42 驱动板可以独立使用，也可以与导电滑环和双轴云台组合：
+
+### ST-T42 V1.2 闭环驱动板
+
+[驱动板硬件、固件、SDK 与上位机](https://github.com/1925loyve/Step42-ClosedLoop-Stepper-Drive)
+
+### 42 步进电机导电滑环
+
+[导电滑环开源地址](https://github.com/1925loyve/42-slip-ring)
+
+适合在旋转轴上传输电源和通信信号，减少云台和旋转机构的线束缠绕。
+
+### 42 步进电机双轴云台
+
+[双轴云台开源地址](https://github.com/1925loyve/42-stepper-pan-tilt)
+
+提供云台机械结构、3D 打印模型、装配说明和视觉模块适配资料。
+
+三个项目分别使用各自仓库中的许可和说明。
+
+---
+
+## 驱动板展示
+
+![驱动正面封面](./assets/st42-front.jpg)
+
+![驱动侧面封面](./assets/st42-side.jpg)
+
+![驱动背面封面](./assets/st42-back.png)
+
+### 主页空间（点击直达）
+
+[![B站主页封面](./assets/IMG_8888.png)](https://space.bilibili.com/411238848)
+
+### 主页空间（点击直达）
+
+[![B站视频演示封面](./assets/billbill-video.png)](https://www.bilibili.com/video/BV1FY8F61E4c)
+
+---
+
+## 硬件介绍
+
+ST-T42 V1.2 采用约 39 mm × 39 mm 的四层 PCB，可以直接安装在 42 系列步进电机背部。STM32G431 负责运动控制和通信，TMC2209 负责两相步进驱动，MT6701 负责单圈绝对角度采集。
+
+板载电源、保险丝、TVS、温度采样、CAN 收发器、按键、状态灯和通信模式拨码开关，适合独立测试，也适合与视觉模块、导电滑环、云台或其他控制器组合使用。
+
+| 项目 | 规格 |
+|---|---|
+| 产品类型 | 42 步进电机背挂式闭环驱动板 |
+| 适用电机 | 42 mm 两相四线步进电机 |
+| 推荐输入电压 | DC 12～24 V |
+| 编码器 | 14 位单圈磁编码器，16384 个位置/圈 |
+| 原始角度分辨率 | 约 0.022° |
+| 支持细分 | 1、2、4、8、16、32、64、128、256 |
+| 最大 STEP 频率 | 30 k pulse/s |
+| 实测最高转速 | 24 V、1 细分、指定空载电机约 1500 rpm以上，固件实际限制1500rpm。 |
+| 斩波模式 | StealthChop 静音模式、SpreadCycle 力矩模式 |
+| 加减速方式 | 梯形加减速、S 曲线加减速 |
+| UART | 3.3 V TTL，115200 bps，8N1 |
+| CAN | Classic CAN，500 kbit/s，Node ID 1～31 |
+| PWM | 约 50 Hz，1000～2000 μs 对应软件零点至 360° |
+| PCB | 四层板，约 42 mm × 42 mm |
+| 调试工具 | Windows 免安装上位机、STM32 HAL SDK |
+
+最大转速、定位效果和温升会受到电机型号、供电电压、细分、负载、机械结构和参数设置影响，表中的实测值不代表所有电机都能达到相同性能。
+
+运行电流和保持电流采用数字档位调节，档位数值不直接等于安培数。首次使用请从较低档位开始，根据电机额定电流、负载和温升逐步调整。
+
+---
+
+## 接口与拨码模式
+
+拨码开关在 `OFF` 时为逻辑 1，在 `ON` 时为逻辑 0。拨码状态在驱动板上电时读取，修改拨码后需要重新上电。
+
+| MS1 | MS2 | 模式 | 典型用途 |
+|---:|---:|---|---|
+| 1 / OFF | 1 / OFF | UART | 上位机、单片机、Linux 板或视觉模块控制 |
+| 0 / ON | 1 / OFF | PWM | 类舵机脉宽位置控制 |
+| 1 / OFF | 0 / ON | CAN | 多节点、长线或抗干扰总线控制 |
+| 0 / ON | 0 / ON | Factory Debug | 出厂检测和调试，普通用户不建议选择 |
+
+![驱动丝印1](./assets/st42-switch.png)
+
+### 外部 8PIN 综合接口
+
+![外部8PIN接口](./assets/st42-interface2.png)
+
+外部 8PIN 插座集中提供电源、UART、CAN 和 PWM 信号，是驱动板与电源、上位机、视觉模块或外部控制器连接的主要接口。图中从左到右的定义如下：
+
+| 丝印 | 功能 | 使用说明 |
+|---|---|---|
+| GND | 信号地 | UART、CAN、PWM 的公共参考地，外部控制器必须与驱动板共地 |
+| CH | CANH | Classic CAN 高电平信号线，与其他节点的 CANH 对接 |
+| CL | CANL | Classic CAN 低电平信号线，与其他节点的 CANL 对接 |
+| RX | Error UART RX | 驱动板串口接收端，连接外部控制器或 USB-TTL 的 TX |
+| TX | Error UART TX | 驱动板串口发送端，连接外部控制器或 USB-TTL 的 RX |
+| PWM | PWM 输入 | 接收约 50 Hz、1000～2000 μs 的舵机式位置控制信号 |
+| GND | 电源地 | 外部电源负极；与板上信号地共地 |
+| V+ | 电源正极 | 驱动板主电源输入，推荐 DC 12～24 V |
+
+`RX`、`TX` 和 `PWM` 均为 3.3 V 逻辑，请不要直接接入高于 3.3 V 的信号。插拔 8PIN 接口、连接电机相线或调整供电接线前，应先断开主电源。
+
+### UART
+
+- 波特率：115200 bps
+- 数据格式：8N1
+- 电平：3.3 V TTL
+- 接线：TX 与 RX 交叉连接，并连接公共 GND
+
+### CAN
+
+- 速率：500 kbit/s
+- 协议：Classic CAN
+- 节点地址：Node ID 1～31
+- 总线两端安装 120Ω 终端电阻，中间节点通常不安装
+
+### PWM
+
+- 建议频率：约 50 Hz
+- 1000 μs：软件零点
+- 1500 μs： 180°
+- 2000 μs： 360°终点
+
+### 内部烧录与 Debug 焊盘
+
+![内部烧录与Debug接口](./assets/st42-interface3.png)
+
+内部焊盘主要用于固件烧录、程序调试、出厂测试和 Debug 串口监控，一般不需要在正常使用时长期连接。
+
+| 丝印 | 完整名称 | 使用说明 |
+|---|---|---|
+| 3V3 | 3.3 V / Target Vref | 给 DAPLink、ST-Link 提供目标板电平参考；通常不建议仅依靠该脚给整块驱动板供电 |
+| DIO | SWDIO | SWD 双向数据线，连接下载器 SWDIO |
+| CLK | SWCLK | SWD 时钟线，连接下载器 SWCLK |
+| GND | GND | 下载器和 USB-TTL 的公共参考地 |
+| RX | DEBUG_RX | 驱动板 Debug 串口接收端，连接 USB-TTL 的 TX |
+| TX | DEBUG_TX | 驱动板 Debug 串口发送端，连接 USB-TTL 的 RX |
+| NR | NRST | STM32 硬件复位信号，连接下载器 NRST，可提高异常情况下的烧录成功率 |
+
+使用 SWD 烧录时，至少连接 `3V3、DIO、CLK、GND`，需要“复位下连接”时再连接 `NRST`。使用 Debug UART 时，按 `TX→RX、RX→TX、GND→GND` 交叉连接，电平同样为 3.3 V TTL。Debug 接口主要用于状态查看、PID 调试和出厂检测，不替代外部 8PIN 接口中的主控制与供电连接。
+
+
+---
+
+## 常用控制模式
+
+### 开环速度
+
+设置脉冲速度或 RPM、加速度和方向，适合连续旋转。最高可用速度受电机特性、供电电压、细分和负载影响。
+
+### 开环位置
+
+按照指定脉冲总数移动，不使用编码器修正，适合验证接线、基础运动和脉冲控制逻辑。
+
+### 闭环位置
+
+发送绝对或相对角度，驱动板利用编码器反馈修正最终位置误差。
+
+### 内置误差 PID
+
+外部视觉模块周期性发送识别状态、主误差、内环反馈和自定义状态信号，驱动板内部完成单环或串级双环 PID 运算。
+
+### 外部连续位置
+
+外部控制器连续发送新的目标位置，适合实时位置规划和连续目标跟踪。
+
+### 指令模式
+
+上位机可以编排最多 32 条运动、等待、条件判断和 PID 指令。建议先下载到 RAM 验证，确认动作和条件正确后，再由用户手动保存到 Flash。
+
+---
+
+## Windows 上位机
+
+上位机提供串口连接、状态查看、速度与位置控制、PID 参数调节、波形显示和指令编排等功能，适合第一次使用驱动板时完成基础测试。
+
+当前 AI 助手功能仍在完善中，可以用于理解简单控制需求和生成可审查的指令草稿，但不建议把它作为唯一的安全控制方式。后续可能继续接入 MCP 工具，让 AI 能在明确权限和安全限制下更稳定地读取状态、辅助调参和编排指令。
+
+![上位机Agent](./assets/up-Agent.png)
+
+![上位机PID](./assets/up-PID.png)
+
+---
+
+## 外部控制器 SDK
+
+SDK 位于 [`firmware/SDK`](./firmware/SDK)，用于让外部单片机或开发板通过 UART、CAN 控制 ST-T42。
+
+### 通用 UART 协议
+
+```text
+step42_protocol.c
+step42_protocol.h
+```
+
+这两个文件负责生成 ST-T42 二进制指令、CRC 校验和返回数据解析，不依赖 STM32 HAL。ESP32、MSPM0、Linux 开发板或其他平台可以调用自己的串口收发函数，再使用这组协议文件进行编解码。
+
+### Classic CAN 分包
+
+```text
+step42_can_transport.c
+step42_can_transport.h
+```
+
+这两个文件负责把一条完整的 ST-T42 二进制指令拆分成 Classic CAN 数据帧，并在接收端重新组合。
+
+### STM32 HAL 封装
+
+```text
+step42_stm32_hal.c
+step42_stm32_hal.h
+```
+
+适合使用 STM32CubeMX 和 HAL 库的 STM32F1、F4、G0、G4 等系列。初始化时绑定已经配置好的 UART 或 CAN 句柄，之后可以直接调用封装函数控制驱动板。
+
+### 示例文件
+
+```text
+example_minimal.c
+example_stm32_hal.c
+example_stm32_fdcan_hal.c
+```
+
+详细配置、调用顺序和函数说明请阅读 [`firmware/SDK/README.md`](./firmware/SDK/README.md)。
+
+---
+## LED 与按键
+
+### 白色 LED
+
+- 约 500 ms 周期闪烁：主程序正常运行
+- 不亮：检查 3.3 V、电源和固件运行状态
+
+### 红色 LED
+
+- 慢闪：温度预警或需要降低负载
+- 快闪：编码器、驱动或堵转异常
+- 常亮：保护已触发，等待排查或降温
+
+### 蓝色 LED
+
+- 熄灭：当前没有运动任务
+- 慢闪：正在执行外部 UART、CAN 或 PWM 控制
+- 常亮：正在执行 Flash 中的脱机指令
+
+按键的短按和长按功能可能随固件版本调整，请以当前 Release 和上位机说明为准。
+
+---
+
+## 下载与快速使用
+
+普通用户建议从 [GitHub Releases](https://github.com/1925loyve/Step42-ClosedLoop-Stepper-Drive/releases/latest) 下载发布包。
+
+Release 中提供：
+
+- `ST42上位机.exe`：Windows 免安装上位机
+- `ST-T42_V1.2.hex`：可直接烧录的 STM32G431 固件
+- `ST-T42_V1.2_Release.zip`：上位机、固件及发布说明合集
+
+上位机不包含作者或其他用户的 API Key。使用 AI 功能时，需要自行配置兼容的模型接口、模型名称和 API Key。
+
+### 1. 断电接线
+
+1. 断开电源，禁止带电插拔电机四相线。
+2. 按线圈相位连接 `A+`、`A-`、`B+`、`B-`。
+3. 安装径向磁铁，并保证磁铁尽量位于编码器中心。
+4. 将拨码设置为 `OFF / OFF`，选择 UART 模式。
+5. 使用 3.3 V USB-TTL 连接 Error UART，TX/RX 交叉并连接 GND。
+6. 检查无误后，最后接入 12～24 V 电源。
+
+
+### 2. 连接上位机
+
+1. 打开 `ST42上位机.exe`。
+2. 选择 USB-TTL 对应的 COM 端口。
+3. 选择 115200 波特率并点击连接。
+4. 点击读取，确认可以读取角度、温度、模式和运行状态。
+
+### 3. 设置零点并测试
+
+1. 手动将机构移动到希望的机械零点。
+2. 点击“当前位置设为零点”。
+3. 使用较低电流使能电机。
+4. 选择闭环位置模式和合适细分。
+5. 先发送 5°～10°小角度目标，确认方向和编码器反馈正确。
+6. 无异常后再逐渐增加速度、角度、加速度和电流。
+
+---
+
+## 硬件工程与制作
+
+嘉立创 EDA 专业版工程位于 [`hardware/`](./hardware)。
+
+制作驱动板的基本流程：
+
+1. 下载本仓库中的 `.epro2` 工程文件。
+2. 使用嘉立创 EDA 专业版打开工程。
+3. 检查原理图、PCB、元件封装和当前可采购物料。
+4. 从工程中导出 Gerber 制板文件、BOM 清单和坐标文件。
+5. 打开嘉立创下单助手，上传制板文件并选择 PCB 工艺。
+6. 如需 SMT 贴片，同时上传 BOM 和坐标文件并确认元件方向。
+7. 收到板卡后先检查电源，再烧录匹配固件进行测试。
+
+BOM 可以直接从嘉立创 EDA 工程导出。不同时间的元件库存和价格可能变化，下单前需要重新检查物料是否可用。
+
+如果需要制作完整云台或在旋转轴中传输信号，可以在前面的“相关项目”中查看双轴云台与导电滑环资料。
+
+![嘉立创导入](./assets/jlc_IN.png)
+
+![嘉立创导出](./assets/jlc_out.png)
+
+---
+
+## 固件烧录
+
+不修改固件的用户可以直接烧录 Release 中的 `ST-T42_V1.2.hex`。
+
+固件源码位于：
+
+```text
+firmware/STM32G431CBT6_test/
+```
+
+可以使用 Keil MDK-ARM 打开 `MDK-ARM/STM32G431CBT6_test.uvprojx`，也可以使用 STM32CubeMX 打开 `STM32G431CBT6_test.ioc` 查看外设配置。
+
+---
+
+## 安全注意事项
+
+- 禁止带电插拔电机四相线。
+- 接通电源前必须确认电源正负极和电机相位。
+- 驱动板与外部 UART 设备必须共地，并使用 3.3 V TTL 电平。
+- CAN 总线两端需要 120Ω 终端电阻。
+- 板载 NTC 检测的是驱动板附近温度，不等同于电机线圈内部温度。
+- 堵转检测属于软件保护，不能代替机械限位、保险装置或急停。
+- 首次测试应从低电流、小角度和低速度开始。
+- Flash 有擦写寿命，不要高频重复保存参数。
+
+---
+
+## Q&A 常见问题
+
+**Q1：必须使用本项目指定的 42 步进电机吗？**
+
+不一定。原则上可以连接两相四线 42 步进电机，但电流、转矩、转动惯量、最高转速和发热均与具体电机有关，需要重新测试参数。
+
+**Q2：为什么安装磁铁后仍然读取不到正确角度？**
+
+请确认使用径向磁化磁铁，并检查磁铁极性、安装高度、偏心和编码器焊接。磁铁应尽量与电机轴及编码器中心对齐。
+
+**Q3：驱动板可以脱离电脑运行吗？**
+
+可以。普通 UART、CAN 或 PWM 控制不依赖电脑；调试完成的指令也可以由用户确认保存到 Flash 后脱机运行。
+
+**Q4：可以只使用 UART，不使用 CAN 和 PWM 吗？**
+
+可以。通过拨码选择 UART 模式即可使用上位机或外部控制器，其他接口不会影响正常 UART 控制。
+
+**Q5：上位机一定要配置 AI 接口吗？**
+
+不需要。串口连接、状态读取、运动控制、PID 调参和指令编排等基础功能不依赖 AI 接口。
+
+**Q6：复刻时遇到问题怎么办？**
+
+可以通过 B 站私信，也可以通过 [GitHub Issues](https://github.com/1925loyve/Step42-ClosedLoop-Stepper-Drive/issues) 反馈问题。建议附上使用的硬件版本、照片及问题描述，方便排查。
+
+---
+
+## 仓库结构
 
 ```text
 hardware/
-  ProPrj_ST-T42 V1.2_2026-08-20.epro2  JLCEDA/EasyEDA Pro hardware project
-  LICENSE                              CERN-OHL-S-2.0
+  ProPrj_ST-T42 V1.2_2026-08-20.epro2   嘉立创 EDA 专业版工程
+  LICENSE                               CERN-OHL-S-2.0
+
 firmware/
-  STM32G431CBT6_test/                  STM32CubeMX and Keil firmware source
-  SDK/                                 STM32 HAL UART/CAN control SDK
-  release/ST-T42_V1.2.hex              Ready-to-flash firmware image
-  LICENSE                              GPL-3.0-only
+  STM32G431CBT6_test/                    STM32CubeMX 与 Keil 固件源码
+  SDK/                                   UART、CAN 及 STM32 HAL SDK
+  release/ST-T42_V1.2.hex                发布固件
+  tools/upper-computer/                  Windows 上位机
+  LICENSE                                GPL-3.0-only
 ```
 
-## Build
+---
 
-Open
-`firmware/STM32G431CBT6_test/MDK-ARM/STM32G431CBT6_test.uvprojx` in Keil
-MDK-ARM, or regenerate the project from
-`firmware/STM32G431CBT6_test/STM32G431CBT6_test.ioc` with STM32CubeMX.
-
-Build products and IDE-local files are ignored. Only reviewed release HEX
-files under `firmware/release/` are committed.
-
-## Licensing
-
-- Hardware design source under `hardware/` is licensed under
-  CERN-OHL-S-2.0.
-- Original firmware and SDK code under `firmware/` is licensed under
-  GPL-3.0-only.
-- STM32 HAL, CMSIS, startup code and other third-party files retain the
-  licenses and notices shipped in their respective directories.
-
-See the README and LICENSE file in each top-level directory for details.
+感谢关注这个项目。欢迎使用 ST-T42 搭建自己的运动控制与视觉项目，也欢迎通过 B 站或 GitHub Issues 分享使用体验和改进建议。
