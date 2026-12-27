@@ -1,4 +1,5 @@
 #include "step42_protocol.h"
+#include <string.h>
 
 static void Step42_WriteU16(uint8_t *buf, uint8_t index, uint16_t value)
 {
@@ -776,6 +777,8 @@ int Step42_DecodeQueryStatus(const Step42_Response *response, Step42_Status *sta
         return -1;
     }
 
+    /* Short legacy replies must not retain fields from a previous query. */
+    memset(status, 0, sizeof(*status));
     status->status = response->payload[0];
     status->enabled = response->payload[1];
     status->stream_enabled = response->payload[2];
@@ -816,10 +819,11 @@ int Step42_DecodeQueryStatus(const Step42_Response *response, Step42_Status *sta
         status->kd = ((float)Step42_ReadI16(response->payload, 14U)) / 100.0f;
         status->pid_limit = Step42_ReadU16(response->payload, 16U);
         status->deadband = ((float)Step42_ReadU16(response->payload, 18U)) / 1000.0f;
-    }
-    if (response->len >= 22U)
-    {
-        status->microsteps = Step42_ReadU16(response->payload, 20U);
+        /* Offset 20 belongs to Kd in the extended layout above. */
+        if (response->len >= 22U)
+        {
+            status->microsteps = Step42_ReadU16(response->payload, 20U);
+        }
     }
     if (response->len >= 48U)
     {
